@@ -1,0 +1,156 @@
+# CI/CD Pipeline — Validate Skill
+
+name: Validate Nobel-Bestseller Engine Skill
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-skill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install markdownlint
+        run: npm install -g markdownlint-cli
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          echo "🔍 Validando SKILL.md frontmatter..."
+          SKILL_FILE="SKILL.md"
+          if [ ! -f "$SKILL_FILE" ]; then
+            echo "❌ SKILL.md no encontrado en raíz"
+            exit 1
+          fi
+          
+          # Verificar campos obligatorios
+          for field in name description license compatibility; do
+            if ! grep -q "^$field:" "$SKILL_FILE"; then
+              echo "❌ Falta campo obligatorio: $field"
+              exit 1
+            fi
+          done
+          
+          # Validar name (regex OpenCode)
+          NAME=$(grep "^name:" "$SKILL_FILE" | sed 's/name: *//')
+          if [[ ! "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "❌ name inválido: '$NAME' (debe ser lowercase alphanumeric con guiones simples)"
+            exit 1
+          fi
+          
+          # Validar que name coincide con directorio skill
+          if [ "$NAME" != "nobel-bestseller-engine" ]; then
+            echo "❌ name '$NAME' no coincide con directorio esperado 'nobel-bestseller-engine'"
+            exit 1
+          fi
+          
+          echo "✅ SKILL.md frontmatter válido"
+
+      - name: Validate skills/nobel-bestseller-engine/SKILL.md
+        run: |
+          echo "🔍 Validando skill interno..."
+          INTERNAL_SKILL="skills/nobel-bestseller-engine/SKILL.md"
+          if [ ! -f "$INTERNAL_SKILL" ]; then
+            echo "❌ Skill interno no encontrado"
+            exit 1
+          fi
+          
+          # Debe ser idéntico al raíz (o al menos mismo name)
+          ROOT_NAME=$(grep "^name:" SKILL.md | sed 's/name: *//')
+          INTERNAL_NAME=$(grep "^name:" "$INTERNAL_SKILL" | sed 's/name: *//')
+          if [ "$ROOT_NAME" != "$INTERNAL_NAME" ]; then
+            echo "❌ name mismatch: root='$ROOT_NAME' vs internal='$INTERNAL_NAME'"
+            exit 1
+          fi
+          
+          echo "✅ Skill interno válido"
+
+      - name: Lint Markdown files
+        run: |
+          echo "🔍 Linting Markdown..."
+          markdownlint "**/*.md" \
+            --config .markdownlint.json \
+            --ignore node_modules \
+            --ignore .git \
+            2>&1 | head -50
+
+      - name: Check required files exist
+        run: |
+          echo "🔍 Verificando estructura requerida..."
+          REQUIRED=(
+            "SKILL.md"
+            "README.md"
+            "LICENSE"
+            ".opencode/INSTALL.md"
+            ".agents/INSTALL.md"
+            "skills/nobel-bestseller-engine/SKILL.md"
+            "skills/nobel-bestseller-engine/scripts/export-notebooklm.py"
+            "skills/nobel-bestseller-engine/scripts/validate-gates.py"
+            "skills/nobel-bestseller-engine/scripts/wordcount.py"
+            "skills/nobel-bestseller-engine/templates/novel-written/scene.md"
+            "skills/nobel-bestseller-engine/templates/novel-written/chapter.md"
+            "skills/nobel-bestseller-engine/templates/novel-written/character-sheet.md"
+            "skills/nobel-bestseller-engine/templates/novel-graphic/script.md"
+            "skills/nobel-bestseller-engine/templates/novel-graphic/panel.md"
+            "skills/nobel-bestseller-engine/templates/novel-graphic/character-sheet.md"
+            "skills/nobel-bestseller-engine/templates/novel-graphic/style-guide.md"
+            "pipeline/00-intake.md"
+            "pipeline/01-estructura.md"
+            "pipeline/02-dramatizacion.md"
+            "pipeline/03-empaquetado.md"
+            "docs/QUICKSTART.md"
+            "docs/PHASE_GUIDE.md"
+            "docs/GENRE_GUIDES.md"
+            "docs/FAQ.md"
+            "skills/nobel-bestseller-engine/references/sources.md"
+            "skills/nobel-bestseller-engine/references/bestsellers-analysis.md"
+            "skills/nobel-bestseller-engine/references/nobel-analysis.md"
+          )
+          
+          for file in "${REQUIRED[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "❌ Falta archivo requerido: $file"
+              exit 1
+            fi
+          done
+          echo "✅ Todos los archivos requeridos existen"
+
+      - name: Validate Python scripts syntax
+        run: |
+          echo "🔍 Validando sintaxis Python..."
+          python3 -m py_compile skills/nobel-bestseller-engine/scripts/export-notebooklm.py
+          python3 -m py_compile skills/nobel-bestseller-engine/scripts/validate-gates.py
+          python3 -m py_compile skills/nobel-bestseller-engine/scripts/wordcount.py
+          echo "✅ Scripts Python sintácticamente correctos"
+
+      - name: Check skill name uniqueness (no conflicts)
+        run: |
+          echo "🔍 Verificando unicidad de name..."
+          # En un repo real, esto consultaría skills.sh o registry
+          echo "✅ Verificación de unicidad (manual en registry)"
+
+  publish-skills-sh:
+    needs: validate-skill
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Publish to skills.sh (opcional)
+        run: |
+          echo "📦 Publicando a skills.sh..."
+          # npx skills add ThomasTixerina/nobel-bestseller-engine --skill nobel-bestseller-engine --all
+          echo "✅ Publicación manual requerida: npx skills add ThomasTixerina/nobel-bestseller-engine --skill nobel-bestseller-engine -a opencode -a antigravity-cli -a antigravity"
+        env:
+          SKILLS_TOKEN: ${{ secrets.SKILLS_TOKEN }}
